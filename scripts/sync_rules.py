@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Sync Shadowrocket rules from skystar2/Shadowrocket-Rules and merge
-Futu/Moomoo proxy rules from proxyBug/tigertrade-moomoo-rules.
+"""Sync Shadowrocket rules from Johnshall/Shadowrocket-ADBlock-Rules-Forever
+and merge Futu/Moomoo proxy rules from proxyBug/tigertrade-moomoo-rules.
 
 The Futu/Moomoo rules are injected at the very top of each [Rule] section so
-they take precedence over DOMAIN-SUFFIX,cn,DIRECT and GEOIP,CN,DIRECT.
+they take precedence over DOMAIN-SUFFIX,cn,DIRECT, China rule-sets, and
+GEOIP,CN,DIRECT.
 """
 
 from __future__ import annotations
@@ -16,14 +17,25 @@ import urllib.request
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-SKYSTAR_BASE_URL = (
-    "https://raw.githubusercontent.com/skystar2/Shadowrocket-Rules/master"
+UPSTREAM_BASE_URL = (
+    "https://raw.githubusercontent.com/Johnshall/"
+    "Shadowrocket-ADBlock-Rules-Forever/release"
 )
 CONF_FILES = [
-    "sr_top500_banlist.conf",
+    "sr_top500_whitelist_ad.conf",
     "sr_top500_whitelist.conf",
+    "sr_top500_banlist_ad.conf",
+    "sr_top500_banlist.conf",
+    "sr_cnip_ad.conf",
     "sr_cnip.conf",
+    "sr_backcn_ad.conf",
     "sr_backcn.conf",
+    "sr_proxy_banad.conf",
+    "sr_direct_banad.conf",
+    "sr_adb.conf",
+    "sr_ad_only.conf",
+    "lazy.conf",
+    "lazy_group.conf",
 ]
 
 MOOMOO_LIST_URL = (
@@ -68,7 +80,6 @@ def parse_moomoo_rules(list_text: str) -> tuple[list[str], set[tuple[str, str]]]
         line = raw_line.strip()
         if not line or line.startswith("#") or line.startswith(";"):
             continue
-        # Strip inline comments if present
         if "#" in line:
             line = line.split("#", 1)[0].strip()
         if not line:
@@ -136,7 +147,6 @@ def merge_conf(
     if rule_header_idx is None:
         raise ValueError("Missing [Rule] section in upstream conf")
 
-    # Find the end of the [Rule] section (next [Section] header or EOF)
     rule_end_idx = len(lines)
     for idx in range(rule_header_idx + 1, len(lines)):
         stripped = lines[idx].strip()
@@ -168,10 +178,17 @@ def merge_conf(
     return "\n".join(merged_lines).rstrip("\n") + "\n"
 
 
-def validate_conf(conf_name: str, merged_text: str, moomoo_rules: list[str]) -> None:
+def validate_conf(
+    conf_name: str,
+    upstream_text: str,
+    merged_text: str,
+    moomoo_rules: list[str],
+) -> None:
     """Verify the merged .conf is well-formed and Futu/Moomoo rules take precedence."""
-    if "[General]" not in merged_text or "[Rule]" not in merged_text:
-        raise ValueError(f"{conf_name}: missing [General] or [Rule] section")
+    if "[Rule]" not in merged_text:
+        raise ValueError(f"{conf_name}: missing [Rule] section")
+    if "[General]" in upstream_text and "[General]" not in merged_text:
+        raise ValueError(f"{conf_name}: lost [General] section during merge")
 
     lines = merged_text.splitlines()
     rule_start = next(
@@ -181,7 +198,6 @@ def validate_conf(conf_name: str, merged_text: str, moomoo_rules: list[str]) -> 
     if rule_start is None:
         raise ValueError(f"{conf_name}: [Rule] header not found")
 
-    # Locate earliest DIRECT / GEOIP / FINAL sentinel in [Rule]
     earliest_override_idx = len(lines)
     for idx in range(rule_start + 1, len(lines)):
         stripped = lines[idx].strip()
@@ -192,6 +208,7 @@ def validate_conf(conf_name: str, merged_text: str, moomoo_rules: list[str]) -> 
             upper.startswith("GEOIP,CN,DIRECT")
             or upper.startswith("DOMAIN-SUFFIX,CN,DIRECT")
             or upper.startswith("FINAL,")
+            or ("CHINA.LIST,DIRECT" in upper)
         ):
             earliest_override_idx = min(earliest_override_idx, idx)
 
@@ -219,11 +236,11 @@ def main() -> int:
     )
 
     for conf_name in CONF_FILES:
-        url = f"{SKYSTAR_BASE_URL}/{conf_name}"
+        url = f"{UPSTREAM_BASE_URL}/{conf_name}"
         print(f"Fetching {url} ...")
         upstream_conf = fetch_text(url)
         merged = merge_conf(upstream_conf, moomoo_rules, moomoo_keys)
-        validate_conf(conf_name, merged, moomoo_rules)
+        validate_conf(conf_name, upstream_conf, merged, moomoo_rules)
 
         output_path = REPO_ROOT / conf_name
         output_path.write_text(merged, encoding="utf-8")

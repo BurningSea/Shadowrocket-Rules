@@ -38,6 +38,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add sr_*.conf rules/Moomoo.list
+          git add *.conf rules/Moomoo.list
           git commit -m "chore: sync upstream Shadowrocket and Futu/Moomoo rules"
           git push
